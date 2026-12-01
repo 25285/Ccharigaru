@@ -2,14 +2,10 @@ services:
   - type: web
     name: dockerbuddy
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /healthz
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    disk:
-      name: dockerbuddy-notes
-      mountPath: /var/lib/dockerbuddy
-      sizeGB: 1
     envVars:
       - key: APP_ENV
         value: production
