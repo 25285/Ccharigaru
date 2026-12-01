@@ -24,6 +24,8 @@ Edit `.env` and set `OPENAI_API_KEY`. The default is the OpenAI-compatible `gpt-
 
 The Dockerfile runs the app with Gunicorn on port 8080. For any public deployment, set `APP_ENV=production` and `DOCKERBUDDY_ACCESS_PASSWORD` in the host's secret/environment settings. Production startup fails closed when the access password is missing; the browser will prompt for HTTP Basic sign-in. Mount persistent storage at `/var/lib/dockerbuddy` so uploaded notes and the SQLite index survive restarts. Set `OPENAI_API_KEY` only if generated answers are wanted. Never commit `.env` or upload note files to the repository.
 
+For Railway, connect this GitHub repository and deploy its root using the included `railway.json`. Add a Railway Volume mounted at `/var/lib/dockerbuddy`, and set `APP_ENV=production` and `DOCKERBUDDY_ACCESS_PASSWORD` in the service variables before making its domain public. The `/healthz` endpoint is the configured health check. `OPENAI_API_KEY` is optional.
+
 The LLM prompt receives only the question and retrieved note passages. The server independently creates source titles from the retrieved notes, so the model cannot invent citations. Requests classified as unrelated to Docker are declined before retrieval or API use. If notes do not provide enough lexical evidence, the app returns the requested missing-context response and suggests Docker images or containers.
 
 ## Notes and privacy
