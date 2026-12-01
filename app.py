@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hmac
 import math
 import os
 import re
@@ -25,6 +26,19 @@ ALLOWED = {"pdf", "docx", "txt"}
 STOPWORDS = set("a about after again against all am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further had has have having he her here hers herself him himself his how i if in into is it its itself just me more most my myself no nor not of off on once only or other our ours ourselves out over own same she should so some such than that the their theirs them themselves then there these they this those through to too under until up very was we were what when where which while who whom why will with would you your yours yourself yourselves docker".split())
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = int(os.getenv("MAX_UPLOAD_MB", "20")) * 1024 * 1024
+ACCESS_PASSWORD = os.getenv("DOCKERBUDDY_ACCESS_PASSWORD", "")
+if os.getenv("APP_ENV", "").lower() == "production" and not ACCESS_PASSWORD:
+    raise RuntimeError("Set DOCKERBUDDY_ACCESS_PASSWORD before starting DockerBuddy in production.")
+
+
+@app.before_request
+def require_access_password():
+    if request.path == "/healthz" or not ACCESS_PASSWORD:
+        return None
+    credentials = request.authorization
+    if credentials and credentials.type.lower() == "basic" and hmac.compare_digest(credentials.password or "", ACCESS_PASSWORD):
+        return None
+    return ("Sign in to DockerBuddy", 401, {"WWW-Authenticate": 'Basic realm="DockerBuddy", charset="UTF-8"'})
 
 
 def connect():
@@ -166,6 +180,11 @@ def llm_answer(question: str, passages: list[dict]):
 @app.get("/")
 def home():
     return render_template("index.html")
+
+
+@app.get("/healthz")
+def health_check():
+    return jsonify(status="ok")
 
 
 @app.get("/api/documents")

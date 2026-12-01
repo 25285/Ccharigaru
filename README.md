@@ -20,6 +20,10 @@ Open <http://127.0.0.1:5000>. Without an API key, DockerBuddy uses a local extra
 
 Edit `.env` and set `OPENAI_API_KEY`. The default is the OpenAI-compatible `gpt-4o-mini` model. To use another compatible service, set `OPENAI_BASE_URL` to its `/v1` base and `OPENAI_MODEL` to the model name. Restart DockerBuddy after changing environment settings. API credentials remain server-side and are never sent to the browser. If the API is unavailable or the request fails, the app falls back to local extractive answers.
 
+## Hosted deployment
+
+The Dockerfile runs the app with Gunicorn on port 8080. For any public deployment, set `APP_ENV=production` and `DOCKERBUDDY_ACCESS_PASSWORD` in the host's secret/environment settings. Production startup fails closed when the access password is missing; the browser will prompt for HTTP Basic sign-in. Mount persistent storage at `/var/lib/dockerbuddy` so uploaded notes and the SQLite index survive restarts. Set `OPENAI_API_KEY` only if generated answers are wanted. Never commit `.env` or upload note files to the repository.
+
 The LLM prompt receives only the question and retrieved note passages. The server independently creates source titles from the retrieved notes, so the model cannot invent citations. Requests classified as unrelated to Docker are declined before retrieval or API use. If notes do not provide enough lexical evidence, the app returns the requested missing-context response and suggests Docker images or containers.
 
 ## Notes and privacy
