@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: dockerbuddy
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    disk:
+      name: dockerbuddy-notes
+      mountPath: /var/lib/dockerbuddy
+      sizeGB: 1
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: MAX_UPLOAD_MB
+        value: "20"
+      - key: DOCKERBUDDY_ACCESS_PASSWORD
+        sync: false
