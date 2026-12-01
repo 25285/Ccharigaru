@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f5"><title>DockerBuddy — learn from your notes</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">🐳</div><span>Docker<span class="brand-light">Buddy</span></span></div>
+      <div class="sidebar-label">YOUR WORKSPACE</div>
+      <button class="nav-item active"><span class="nav-icon">✳</span> Ask your notes</button>
+      <div class="docs-heading"><span class="sidebar-label">YOUR NOTES</span><span class="doc-count" id="doc-count">0</span></div>
+      <div class="doc-list" id="doc-list"></div>
+      <button class="add-notes" id="add-notes"><span>＋</span> Add notes</button>
+      <div class="sidebar-bottom">
+        <div class="status-card"><span class="status-dot"></span><span id="mode-label">Local answers ready</span><span class="info-mark" title="Add an API key in .env to enable generated answers">ⓘ</span></div>
+        <button class="help-link" id="setup-help"><span>⌘</span> Setup guide</button>
+        <div class="profile"><div class="avatar">DB</div><div><strong>Your study space</strong><small>Private &amp; local</small></div><span class="more">···</span></div>
+      </div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar"><div class="breadcrumb">DockerBuddy <span>/</span> <strong>Ask your notes</strong></div><div class="top-actions"><span class="secure-label"><span>◈</span> Your notes stay on this device</span><button class="help-button" id="help-button">? <span>Help</span></button></div></header>
+      <section class="workspace" id="workspace">
+        <div class="welcome" id="welcome">
+          <div class="eyebrow"><span class="sparkle">✳</span> YOUR PERSONAL DOCKER TUTOR</div>
+          <h1>Docker makes more sense<br>when <span>you ask.</span></h1>
+          <p class="intro">Ask a question about your notes. I’ll find the relevant bits<br class="desktop"> and explain them in plain English.</p>
+          <div class="upload-card" id="dropzone">
+            <div class="upload-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 31V8m0 0-8 8m8-8 8 8M10 26v11a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4V26"/></svg></div>
+            <strong>Drop your Docker notes here</strong><span>PDF, DOCX or TXT · up to 20 MB</span>
+            <button class="browse-button" id="browse-files">Browse files <span>↗</span></button>
+            <input type="file" id="file-input" accept=".pdf,.docx,.txt" hidden>
+          </div>
+          <div class="suggestions" id="suggestions"><div class="suggestions-title"><span>✧</span> TRY ASKING</div><div class="suggestion-list"><button>How do Docker images work?</button><button>What’s the difference between an image and a container?</button><button>How do I map a port?</button></div></div>
+        </div>
+        <div class="chat-stream" id="chat-stream" aria-live="polite"></div>
+        <div class="composer-wrap" id="composer-wrap">
+          <div class="composer"><textarea id="question" rows="1" placeholder="Ask anything about your Docker notes…" aria-label="Ask a Docker question"></textarea><div class="composer-footer"><span class="composer-hint"><kbd>↵</kbd> to send <span class="hint-divider">·</span> answers use your notes only</span><button id="send-button" class="send-button" aria-label="Send question"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button></div></div>
+          <div class="under-composer">DockerBuddy can make mistakes. Check the <button id="notes-link">source notes</button> for details.</div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <dialog class="setup-dialog" id="setup-dialog"><button class="dialog-close" id="dialog-close" aria-label="Close">×</button><div class="eyebrow"><span class="sparkle">✳</span> PERSONALISE YOUR SETUP</div><h2>Your notes, your answers.</h2><p>DockerBuddy runs on your device. Without an API key, it finds and quotes the most relevant sentences from your notes. Add an OpenAI-compatible key to get conversational, note-grounded answers.</p><ol><li>Copy <code>.env.example</code> to <code>.env</code> in the project folder.</li><li>Add your key as <code>OPENAI_API_KEY=…</code>.</li><li>Optionally set <code>OPENAI_MODEL</code> and <code>OPENAI_BASE_URL</code> for another compatible provider.</li></ol><p class="privacy-note">Your key stays in the local environment file. Uploaded notes and indexes are stored locally in <code>data/</code>.</p><button class="browse-button" id="dialog-done">Got it <span>✓</span></button></dialog>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body></html>
