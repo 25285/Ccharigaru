@@ -26,7 +26,7 @@ The Dockerfile runs the app with Gunicorn on port 8080. For any public deploymen
 
 For Railway, connect this GitHub repository and deploy its root using the included `railway.json`. Add a Railway Volume mounted at `/var/lib/dockerbuddy`, and set `APP_ENV=production` and `DOCKERBUDDY_ACCESS_PASSWORD` in the service variables before making its domain public. The `/healthz` endpoint is the configured health check. `OPENAI_API_KEY` is optional.
 
-For Render, connect this GitHub repository as a Blueprint. `render.yaml` defines the Docker web service, `/healthz` check, production mode, and a 1 GB persistent disk at `/var/lib/dockerbuddy`; the Blueprint prompts you for `DOCKERBUDDY_ACCESS_PASSWORD` during setup. Persistent disks require a paid Render web service.
+For Render, connect this GitHub repository as a Blueprint. `render.yaml` defines a free Docker web service with a `/healthz` check. Set `DOCKERBUDDY_ACCESS_PASSWORD` as a secret when prompted. The free service has no persistent disk: uploaded notes and the SQLite index are erased whenever Render restarts, redeploys, or spins the service down. Free web services spin down after 15 minutes without traffic and can take about a minute to wake up. Use paid hosting with persistent storage if you need notes to survive restarts.
 
 The LLM prompt receives only the question and retrieved note passages. The server independently creates source titles from the retrieved notes, so the model cannot invent citations. Requests classified as unrelated to Docker are declined before retrieval or API use. If notes do not provide enough lexical evidence, the app returns the requested missing-context response and suggests Docker images or containers.
 
