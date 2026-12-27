@@ -9,7 +9,3 @@ services:
     envVars:
       - key: APP_ENV
         value: production
-      - key: MAX_UPLOAD_MB
-        value: "20"
-      - key: DOCKERBUDDY_ACCESS_PASSWORD
-        sync: false

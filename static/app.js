@@ -8,7 +8,7 @@ function notify(message, error = false) {
   toast.textContent = message; toast.classList.toggle('error', error); toast.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), 3300);
 }
-function safe(text) { const div = document.createElement('div'); div.textContent = text; return div.innerHTML; }
+function safe(text) { const div = document.createElement('div'); div.textContent = text; return div.innerHTML.replaceAll('"','&quot;'); }
 function renderDocuments(documents) {
   const list = $('#doc-list'); $('#doc-count').textContent = documents.length;
   list.innerHTML = documents.length ? documents.map(doc => `<div class="doc-item"><div class="file-icon">${safe(doc.filename.split('.').pop().toUpperCase())}</div><div class="doc-copy"><strong title="${safe(doc.title)}">${safe(doc.title)}</strong><small>${doc.chunk_count} note ${doc.chunk_count === 1 ? 'chunk' : 'chunks'}</small></div><button class="delete-doc" title="Remove ${safe(doc.title)}" aria-label="Remove ${safe(doc.title)}" data-delete="${safe(doc.id)}">×</button></div>`).join('') : '<div class="empty-note">Your notes will show up here.</div>';
@@ -17,21 +17,32 @@ function renderDocuments(documents) {
   $('#suggestions').style.display = documents.length ? 'none' : 'block';
   if (hasConversation) dropzone.style.display = 'none';
 }
+let expiry;
+function resetExpiry() {
+  clearTimeout(expiry);
+  expiry = setTimeout(() => location.reload(), 1800000);
+}
+const guestFetch = async (...args) => {
+  const response = await window.fetch(...args);
+  if(response.ok) resetExpiry();
+  return response;
+};
 async function loadDocuments() {
-  try { const res = await fetch('/api/documents'); const data = await res.json(); renderDocuments(data.documents); $('#mode-label').textContent = data.llm_configured ? `AI answers · ${data.model}` : 'Local answers ready'; $('#mode-label').parentElement.title = data.llm_configured ? `Powered by ${data.model}` : 'Add an API key in .env to enable generated answers'; }
+  try { const res = await guestFetch('/api/documents'); const data = await res.json(); renderDocuments(data.documents); $('#mode-label').textContent = data.llm_configured ? `AI answers · ${data.model}` : 'Local answers ready'; $('#mode-label').parentElement.title = data.llm_configured ? `Powered by ${data.model}` : 'Answers use text from this session'; }
   catch { notify('Could not connect to DockerBuddy. Check that the app is running.', true); }
 }
 function pickFile() { input.click(); }
 async function upload(file) {
   if (!file) return;
+  if (file.size > 5242880) { notify('Choose a file up to 5 MB.', true); return false; }
   const form = new FormData(); form.append('file', file);
   notify('Reading and indexing your notes…');
-  try { const res = await fetch('/api/documents', { method: 'POST', body: form }); const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Upload failed.'); renderDocuments([data.document, ...(await (await fetch('/api/documents')).json()).documents.filter(d => d.id !== data.document.id)]); notify(`Added “${data.document.title}” to your notes.`); }
+  try { const res = await guestFetch('/api/documents', { method: 'POST', body: form }); const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Upload failed.'); renderDocuments([data.document, ...(await (await guestFetch('/api/documents')).json()).documents.filter(d => d.id !== data.document.id)]); notify(`Added “${data.document.title}” to your notes.`); return true; }
   catch (error) { notify(error.message || 'Could not read that file.', true); }
   finally { input.value = ''; }
 }
 async function removeDocument(id) {
-  try { const res = await fetch(`/api/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }); const data = await res.json(); if (!res.ok) throw new Error(data.error); await loadDocuments(); notify('Note removed.'); }
+  try { const res = await guestFetch(`/api/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }); const data = await res.json(); if (!res.ok) throw new Error(data.error); await loadDocuments(); notify('Note removed.'); }
   catch (error) { notify(error.message || 'Could not remove that note.', true); }
 }
 function showChat() { hasConversation = true; welcome.hidden = true; stream.classList.add('visible'); dropzone.style.display = 'none'; $('#suggestions').style.display = 'none'; }
@@ -52,7 +63,7 @@ async function ask(text = question.value.trim()) {
   if (!text || send.disabled) return;
   showChat(); addUser(text); question.value = ''; question.style.height = '30px';
   const loading = addTyping(); send.disabled = true;
-  try { const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: text }) }); const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Something went wrong.'); loading.remove(); addAnswer(data.answer, data.mode); }
+  try { const res = await guestFetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: text }) }); const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Something went wrong.'); loading.remove(); addAnswer(data.answer, data.mode); }
   catch (error) { loading.remove(); addAnswer(error.message || 'Could not get an answer. Please try again.', 'guardrail'); }
   finally { send.disabled = false; question.focus(); }
 }
@@ -64,7 +75,20 @@ dropzone.addEventListener('drop', event => upload(event.dataTransfer.files[0]));
 $('#send-button').addEventListener('click', () => ask());
 question.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); ask(); } });
 question.addEventListener('input', () => { question.style.height = '30px'; question.style.height = `${Math.min(question.scrollHeight, 100)}px`; });
-document.querySelectorAll('.suggestion-list button').forEach(button => button.addEventListener('click', () => ask(button.textContent)));
+const sample = 'Docker images are read-only templates built from layers. A Docker container is a running instance of an image with its own writable layer. To map a port, use docker run -p 8080:80 nginx to forward port 8080 on the host to port 80 in the container.';
+document.querySelectorAll('.suggestion-list button').forEach(button => button.addEventListener('click', async () => {
+  button.disabled = true;
+  if (await upload(new File([sample], 'Docker basics.txt', {type:'text/plain'}))) await ask(button.textContent);
+  button.disabled = false;
+}));
+$('#clear-guest').onclick = async () => {
+  if (!confirm('Clear every note and chat in this browser session?')) return;
+  const result = await guestFetch('/api/session', {method:'DELETE'});
+  if (result.ok) { localStorage.setItem('guest-cleared',Date.now()); location.reload(); }
+  else notify('Could not clear notes. Please retry.',true);
+};
+window.addEventListener('storage', event => { if(event.key==='guest-cleared') location.reload(); });
+window.addEventListener('pageshow', event => { if(event.persisted) location.reload(); });
 const dialog = $('#setup-dialog');
 $('#setup-help').addEventListener('click', () => dialog.showModal()); $('#help-button').addEventListener('click', () => dialog.showModal());
 $('#dialog-close').addEventListener('click', () => dialog.close()); $('#dialog-done').addEventListener('click', () => dialog.close());

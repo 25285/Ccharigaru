@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-import hmac
+import io, secrets, threading, time, zipfile
+from flask import session, g
 import math
 import os
 import re
@@ -21,39 +22,81 @@ from werkzeug.utils import secure_filename
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("DOCKERBUDDY_DATA_DIR", ROOT / "data"))
 UPLOAD_DIR = DATA_DIR / "uploads"
-DB_PATH = DATA_DIR / "dockerbuddy.sqlite3"
+DB_PATH = DATA_DIR / "guests.sqlite3"
 ALLOWED = {"pdf", "docx", "txt"}
 STOPWORDS = set("a about after again against all am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further had has have having he her here hers herself him himself his how i if in into is it its itself just me more most my myself no nor not of off on once only or other our ours ourselves out over own same she should so some such than that the their theirs them themselves then there these they this those through to too under until up very was we were what when where which while who whom why will with would you your yours yourself yourselves docker".split())
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = int(os.getenv("MAX_UPLOAD_MB", "20")) * 1024 * 1024
-ACCESS_PASSWORD = os.getenv("DOCKERBUDDY_ACCESS_PASSWORD", "")
-if os.getenv("APP_ENV", "").lower() == "production" and not ACCESS_PASSWORD:
-    raise RuntimeError("Set DOCKERBUDDY_ACCESS_PASSWORD before starting DockerBuddy in production.")
+LIMIT = 5 * 1024 * 1024
+TTL = 1800
+app.config.update(SECRET_KEY=secrets.token_bytes(32), SESSION_COOKIE_HTTPONLY=True,
+                  SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_SECURE=os.getenv("APP_ENV")=="production",
+                  MAX_CONTENT_LENGTH=LIMIT+65536, MAX_FORM_PARTS=4)
 
+def cleanup():
+    with connect() as db:
+        db.execute("DELETE FROM guests WHERE seen <= ?", (time.time()-TTL,))
+
+def janitor():
+    while True:
+        time.sleep(60)
+        try:
+            cleanup()
+        except sqlite3.Error:
+            app.logger.exception("Guest cleanup failed")
 
 @app.before_request
-def require_access_password():
-    if request.path == "/healthz" or not ACCESS_PASSWORD:
-        return None
-    credentials = request.authorization
-    if credentials and credentials.type.lower() == "basic" and hmac.compare_digest(credentials.password or "", ACCESS_PASSWORD):
-        return None
-    return ("Sign in to DockerBuddy", 401, {"WWW-Authenticate": 'Basic realm="DockerBuddy", charset="UTF-8"'})
+def guest():
+    if request.path != "/" and not request.path.startswith("/api/"):
+        return
+    if request.method not in ("GET","HEAD") and request.headers.get("Sec-Fetch-Site","same-origin") != "same-origin":
+        return jsonify(error="Open DockerBuddy directly."),403
+    now=time.time()
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        sid=session.get("guest")
+        row=db.execute("SELECT * FROM guests WHERE id=?", (sid,)).fetchone()
+        if not row or row["seen"]<=now-TTL:
+            if row:
+                db.execute("DELETE FROM guests WHERE id=?", (sid,))
+            sid=secrets.token_urlsafe(32)
+            session["guest"]=sid
+            db.execute("INSERT INTO guests VALUES(?,?,?,0)",(sid,now,now))
+        elif now-row["window"]>=60:
+            db.execute("UPDATE guests SET window=?,actions=0 WHERE id=?",(now,sid))
+        elif row["actions"]>=30 and request.method=="POST":
+            return jsonify(error="Please wait a minute before trying again."),429
+        db.execute("UPDATE guests SET seen=?,actions=actions+? WHERE id=?",(now,int(request.method=="POST"),sid))
+        g.owner=sid
 
+@app.after_request
+def privacy(response):
+    response.headers["Cache-Control"]="private, no-store"
+    response.headers["X-Frame-Options"]="DENY"
+    return response
+
+@app.delete("/api/session")
+def clear():
+    with connect() as db:
+        db.execute("DELETE FROM guests WHERE id=?", (g.owner,))
+    session.clear()
+    return jsonify(ok=True)
 
 def connect():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(DB_PATH)
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("PRAGMA secure_delete=ON")
     return db
 
 
 def init_db():
     with connect() as db:
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS guests (id TEXT PRIMARY KEY,seen REAL,window REAL,actions INTEGER);
         CREATE TABLE IF NOT EXISTS documents (
             id TEXT PRIMARY KEY, title TEXT NOT NULL, filename TEXT NOT NULL,
-            file_path TEXT NOT NULL, chunk_count INTEGER NOT NULL,
+            owner TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE, chunk_count INTEGER NOT NULL,
             created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS chunks (
@@ -65,12 +108,19 @@ def init_db():
         """)
 
 
-def extract(path: Path, suffix: str) -> str:
+def extract(path, suffix):
     if suffix == "txt":
-        return path.read_text(encoding="utf-8", errors="replace")
+        return path.read().decode("utf-8",errors="replace")
     if suffix == "pdf":
-        return "\n".join(page.extract_text() or "" for page in PdfReader(str(path)).pages)
+        pdf=PdfReader(path)
+        if len(pdf.pages)>100:
+            raise ValueError("Choose a PDF with up to 100 pages.")
+        return "\n".join(page.extract_text() or "" for page in pdf.pages)
     if suffix == "docx":
+        with zipfile.ZipFile(path) as archive:
+            if sum(f.file_size for f in archive.infolist())>20000000:
+                raise ValueError("The expanded document is too large.")
+        path.seek(0)
         doc = Document(path)
         parts = [p.text for p in doc.paragraphs]
         for table in doc.tables:
@@ -110,7 +160,7 @@ def retrieve(question: str, limit: int = 6):
         return []
     qtf = Counter(query)
     with connect() as db:
-        rows = db.execute("SELECT c.id,c.title,c.content,d.id AS document_id FROM chunks c JOIN documents d ON d.id=c.document_id").fetchall()
+        rows = db.execute("SELECT c.id,c.title,c.content,d.id AS document_id FROM chunks c JOIN documents d ON d.id=c.document_id WHERE d.owner=?", (g.owner,)).fetchall()
     if not rows:
         return []
     docs = [(row, Counter(terms(row["content"]))) for row in rows]
@@ -190,7 +240,7 @@ def health_check():
 @app.get("/api/documents")
 def list_documents():
     with connect() as db:
-        rows = db.execute("SELECT id,title,filename,chunk_count,created_at FROM documents ORDER BY created_at DESC").fetchall()
+        rows = db.execute("SELECT id,title,filename,chunk_count,created_at FROM documents WHERE owner=? ORDER BY created_at DESC", (g.owner,)).fetchall()
     return jsonify({"documents": [dict(row) for row in rows], "llm_configured": bool(os.getenv("OPENAI_API_KEY", "").strip()), "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini")})
 
 
@@ -204,22 +254,26 @@ def upload_document():
     if suffix not in ALLOWED:
         return jsonify(error="Please upload a PDF, DOCX, or TXT file."), 400
     document_id = str(uuid.uuid4())
-    path = UPLOAD_DIR / f"{document_id}.{suffix}"
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    file.save(path)
+    data=file.read(LIMIT+1)
+    if len(data)>LIMIT:
+        return jsonify(error="Choose a file up to 5 MB."),413
     try:
-        text = extract(path, suffix)
+        text = extract(io.BytesIO(data), suffix)
+        if len(text)>250000:
+            raise ValueError("Choose a document under 250,000 characters.")
         chunks = split_chunks(text)
         if not chunks:
             raise ValueError("No readable text was found. Scanned PDFs need OCR before they can be indexed.")
-        title = Path(file.filename).stem.strip() or Path(filename).stem
+        title = Path(filename).stem[:100]
         created = datetime.now(timezone.utc).isoformat()
         with connect() as db:
-            db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (document_id, title, filename, str(path), len(chunks), created))
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT count(*) FROM documents WHERE owner=?", (g.owner,)).fetchone()[0]>=5:
+                return jsonify(error="Remove a note first. Each session holds five files."),409
+            db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)", (document_id, title, filename, g.owner, len(chunks), created))
             db.executemany("INSERT INTO chunks(document_id,title,content) VALUES(?,?,?)", [(document_id, title, chunk) for chunk in chunks])
         return jsonify(document={"id": document_id, "title": title, "filename": filename, "chunk_count": len(chunks), "created_at": created}), 201
     except Exception as exc:
-        path.unlink(missing_ok=True)
         return jsonify(error=str(exc) if isinstance(exc, ValueError) else "I couldn't read that file. Please check it and try again."), 400
 
 
@@ -227,18 +281,19 @@ def upload_document():
 def delete_document(document_id):
     with connect() as db:
         db.execute("PRAGMA foreign_keys = ON")
-        row = db.execute("SELECT file_path FROM documents WHERE id=?", (document_id,)).fetchone()
+        row = db.execute("SELECT id FROM documents WHERE id=? AND owner=?", (document_id,g.owner)).fetchone()
         if not row:
             return jsonify(error="Document not found."), 404
         db.execute("DELETE FROM chunks WHERE document_id=?", (document_id,))
         db.execute("DELETE FROM documents WHERE id=?", (document_id,))
-    Path(row["file_path"]).unlink(missing_ok=True)
     return jsonify(ok=True)
 
 
 @app.post("/api/chat")
 def chat():
     data = request.get_json(silent=True) or {}
+    if not isinstance(data,dict) or not isinstance(data.get("question"),str):
+        return jsonify(error="Enter a question."),400
     question = (data.get("question") or "").strip()
     if not question:
         return jsonify(error="Type a question first."), 400
@@ -266,5 +321,7 @@ def too_large(_):
 
 
 init_db()
+cleanup()
+threading.Thread(target=janitor,daemon=True).start()
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=False)
