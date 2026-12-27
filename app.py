@@ -178,7 +178,7 @@ def retrieve(question: str, limit: int = 6):
 
 def is_docker_question(question: str) -> bool:
     q = question.lower()
-    docker_terms = re.search(r"\bdocker\w*\b|\b(container|containers|dockerfile|compose|image|images|volume|volumes|registry|daemon|port mapping)\b", q)
+    docker_terms = re.search(r"\bdocker\w*\b|\b(container|containers|dockerfile|compose|image|images|volume|volumes|registry|daemon|port mapping|map a port)\b", q)
     return bool(docker_terms)
 
 
@@ -325,3 +325,4 @@ cleanup()
 threading.Thread(target=janitor,daemon=True).start()
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=False)
+

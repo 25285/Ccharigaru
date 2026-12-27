@@ -24,3 +24,8 @@ with app.connect() as db: db.execute('update guests set seen=0')
 app.cleanup()
 with app.connect() as db: assert db.execute('select count(*) from chunks').fetchone()[0]==0
 print('Guest tests passed')
+assert upload(a,b'Docker images are read-only templates. A Docker container is a running instance of an image. To map a port, use docker run -p 8080:80 nginx.').status_code==201
+for question,expected in [('How do Docker images work?', 'templates'),('What is the difference between an image and a container?', 'running'),('How do I map a port?', '8080')]:
+    result=a.post('/api/chat',json={'question':question}).json
+    assert expected in result['answer'], result
+print('Sample questions passed')
