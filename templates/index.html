@@ -35,7 +35,7 @@
             <button class="browse-button" id="browse-files">Browse files <span>↗</span></button>
             <input type="file" id="file-input" accept=".pdf,.docx,.txt" hidden>
           </div>
-          <p style="text-align:center;font-size:13px;margin:12px auto">Notes expire after 30 minutes of inactivity. </p><div class="suggestions" id="suggestions"><div class="suggestions-title"><span>✧</span> TRY WITH SAMPLE NOTES</div><div class="suggestion-list"><button>How do Docker images work?</button><button>What’s the difference between an image and a container?</button><button>How do I map a port?</button></div></div>
+          <p style="text-align:center;font-size:13px;margin:12px auto">Notes expire after 30 minutes of inactivity. <br>{% if "RaghavaMobile/" not in request.user_agent.string %}<a href="https://portfolio-one-black-39.vercel.app/android/DockerBuddy.apk" style="font-size:14px;font-weight:600;color:#2458bd;text-decoration:underline">Download Android app ↓</a>{% endif %}</p><div class="suggestions" id="suggestions"><div class="suggestions-title"><span>✧</span> TRY WITH SAMPLE NOTES</div><div class="suggestion-list"><button>How do Docker images work?</button><button>What’s the difference between an image and a container?</button><button>How do I map a port?</button></div></div>
         </div>
         <div class="chat-stream" id="chat-stream" aria-live="polite"></div>
         <div class="composer-wrap" id="composer-wrap">
